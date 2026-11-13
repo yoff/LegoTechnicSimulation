@@ -33,6 +33,14 @@ The pipeline:
 6. **Build drive train** – traces the gear chain from the motor outward via BFS.
 7. **Generate output** – either a Blender Python script or MuJoCo MJCF XML.
 
+Triangle transforms preserve surface orientation under reflection, and the parser
+normalizes BFC CW/CCW faces and applies INVERTNEXT to the next subfile reference.
+This matters for physics as well as rendering: inconsistent winding can cancel
+signed mesh volume and produce invalid centres of mass and inertias. Correcting
+winding changes derived mass properties; regenerate physics exports rather than
+mixing old and corrected simulation results. LDraw surface meshes are not
+guaranteed watertight, so callers should still validate derived mass properties.
+
 ### Output modes
 
 | Flag | Description |

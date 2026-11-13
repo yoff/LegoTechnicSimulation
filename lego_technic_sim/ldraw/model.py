@@ -39,7 +39,14 @@ class Triangle:
             h = np.append(v, 1.0)
             return (matrix @ h)[:3]
 
-        return Triangle(_apply(self.v0), _apply(self.v1), _apply(self.v2), self.color)
+        vertices = [_apply(self.v0), _apply(self.v1), _apply(self.v2)]
+        if np.linalg.det(matrix[:3, :3]) < 0:
+            vertices[1], vertices[2] = vertices[2], vertices[1]
+        return Triangle(*vertices, self.color)
+
+    def reversed(self) -> "Triangle":
+        """Return the same face with its orientation inverted."""
+        return Triangle(self.v0, self.v2, self.v1, self.color)
 
 
 @dataclass

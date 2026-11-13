@@ -166,24 +166,34 @@ class LDrawParser:
         recursively resolves its parts with the composed transform.
         """
         parts: List[LDrawPart] = []
+        invert_next = False
         for line in lines:
             tokens = line.strip().split()
+            if tokens[:3] == ["0", "BFC", "INVERTNEXT"]:
+                invert_next = True
+                continue
             if not tokens or tokens[0] != "1":
                 continue
             if len(tokens) < 15:
                 continue
             color, local_t, part_file = self._parse_type1(tokens)
             world_t = parent_transform @ local_t
+            invert = invert_next
+            invert_next = False
 
             # Check if this references an inline sub-model
             inline_lines = self._inline_models.get(part_file.lower())
             if inline_lines is not None:
                 # Recursively parse sub-model parts with composed transform
                 for sub_part in self._parse_parts(inline_lines, world_t, base_dir):
+                    if invert:
+                        sub_part.triangles = [tri.reversed() for tri in sub_part.triangles]
                     parts.append(sub_part)
             else:
                 raw_tris = self._load_part_triangles(part_file, base_dir)
                 world_tris = [tri.transformed(world_t) for tri in raw_tris]
+                if invert:
+                    world_tris = [tri.reversed() for tri in world_tris]
                 # Load connection ports for this part
                 local_ports = self._load_part_ports(part_file, base_dir)
                 world_ports = [p.transformed(world_t) for p in local_ports]
@@ -206,27 +216,37 @@ class LDrawParser:
     ) -> List[Triangle]:
         """Recursively parse triangle primitives from an LDraw file."""
         triangles: List[Triangle] = []
+        clockwise = False
+        invert_next = False
         for line in lines:
             tokens = line.strip().split()
             if not tokens:
                 continue
             line_type = tokens[0]
 
-            if line_type == "1":
+            if tokens[:2] == ["0", "BFC"]:
+                if tokens[2:] == ["INVERTNEXT"]:
+                    invert_next = True
+                elif tokens[2:] in (["CW"], ["CERTIFY", "CW"], ["CLIP", "CW"]):
+                    clockwise = True
+                elif tokens[2:] in (["CCW"], ["CERTIFY", "CCW"], ["CLIP", "CCW"]):
+                    clockwise = False
+            elif line_type == "1":
                 if len(tokens) < 15:
                     continue
                 _, local_t, sub_file = self._parse_type1(tokens)
                 combined = parent_transform @ local_t
+                invert = invert_next
+                invert_next = False
 
                 # Check inline models for triangle resolution too
                 inline_lines = self._inline_models.get(sub_file.lower())
                 if inline_lines is not None:
-                    triangles.extend(
-                        self._parse_triangles(inline_lines, combined, base_dir)
-                    )
+                    resolved = self._parse_triangles(inline_lines, combined, base_dir)
                 else:
                     sub_tris = self._load_part_triangles(sub_file, base_dir)
-                    triangles.extend(tri.transformed(combined) for tri in sub_tris)
+                    resolved = [tri.transformed(combined) for tri in sub_tris]
+                triangles.extend(tri.reversed() if invert else tri for tri in resolved)
 
             elif line_type == "3":
                 # 3 colour x1 y1 z1 x2 y2 z2 x3 y3 z3
@@ -236,9 +256,8 @@ class LDrawParser:
                 v0 = np.array(tokens[2:5], dtype=float)
                 v1 = np.array(tokens[5:8], dtype=float)
                 v2 = np.array(tokens[8:11], dtype=float)
-                triangles.append(
-                    Triangle(v0, v1, v2, color).transformed(parent_transform)
-                )
+                tri = Triangle(v0, v1, v2, color)
+                triangles.append((tri.reversed() if clockwise else tri).transformed(parent_transform))
 
             elif line_type == "4":
                 # 4 colour x1 y1 z1 x2 y2 z2 x3 y3 z3 x4 y4 z4
@@ -249,12 +268,8 @@ class LDrawParser:
                 v1 = np.array(tokens[5:8], dtype=float)
                 v2 = np.array(tokens[8:11], dtype=float)
                 v3 = np.array(tokens[11:14], dtype=float)
-                triangles.append(
-                    Triangle(v0, v1, v2, color).transformed(parent_transform)
-                )
-                triangles.append(
-                    Triangle(v0, v2, v3, color).transformed(parent_transform)
-                )
+                for tri in (Triangle(v0, v1, v2, color), Triangle(v0, v2, v3, color)):
+                    triangles.append((tri.reversed() if clockwise else tri).transformed(parent_transform))
 
         return triangles
 
